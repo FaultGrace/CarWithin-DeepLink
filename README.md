@@ -1,14 +1,3 @@
-<!-- deeplink-fork:start -->
-> **Modified fork of CarWithin 1.0.6**
->
-> Adds a `carwithin://` URL scheme so a Shortcuts/NFC automation can select the Ninebot 5-inch output and start casting hands-free.
->
-> - Changes, build steps, Shortcut setup: [docs/DEEPLINK.md](docs/DEEPLINK.md)
-> - Prebuilt unsigned IPA: see **Releases**
-> - Still has to be signed with Sideloadly on the iPhone (free account = 7 days)
-> - Upstream: [xmz28/CarWithin](https://github.com/xmz28/CarWithin) (GPL-3.0-or-later)
-<!-- deeplink-fork:end -->
-
 # CarWithin
 
 [English](README.en.md) · **简体中文**

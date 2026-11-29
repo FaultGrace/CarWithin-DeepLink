@@ -12,6 +12,7 @@ CarWithin 原来只能手动点「启动本机 CarPlay」。这个分支加了�
 | 链接 | 作用 |
 | --- | --- |
 | `carwithin://start?target=192.168.1.1&retry=180` | 切到九号 5 寸输出、填好仪表 IP、以「本机 CarPlay」启动；窗口内连不上会一直重连 |
+| `carwithin://start?target=192.168.1.1&retry=180&open=ninebot&wait=5` | 同上，启动完 CarPlay 后等 5 秒自动把九号出行拉到前台——**一条链接走完，你只需点「仪表投屏导航」** |
 | `carwithin://start?target=192.168.1.1&retry=180&output=ninebot7` | 同上，换成九号 7 寸（`ninebot43` = 4.3 寸） |
 | `carwithin://stop` | 停止当前投屏 |
 
@@ -21,6 +22,9 @@ CarWithin 原来只能手动点「启动本机 CarPlay」。这个分支加了�
 - `retry`：等待窗口秒数，0–900，默认 0（= 原来的行为：连不上就报错）。窗口内每秒发心跳，
   每 5 秒重建一次 UDP socket；收到仪表回应后正常出画。
 - `output`：`ninebot`（默认）、`ninebot7`、`ninebot43`。
+- `open`：启动 CarPlay 之后自动切过去的 App scheme，例如 `ninebot`（可用 `ninebotv6china`、
+  `ninebotsegway1832` 备选）；不填则不切。
+- `wait`：切过去之前等几秒，0–30，默认 5。**别设太小**，CarPlay 会话起来要 3–5 秒。
 
 ## 在快捷指令里怎么用
 
