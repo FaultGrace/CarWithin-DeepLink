@@ -1,0 +1,70 @@
+# 深链启动：carwithin://（快捷指令 / NFC 自动化用）
+
+CarWithin 原来只能手动点「启动本机 CarPlay」。这个分支加了一组外部链接，让「快捷指令」能把
+「打开 CarPlay → 选九号仪表 → 连仪表」串成一步，配合 NFC 标签或「靠近车辆」自动化，上车前一贴就启动。
+
+> 注意：链接只能让 CarWithin 自己动手，**不能**替你在九号出行 App 里点导航，也不能唤醒仪表进入
+> 投屏接收态（那一步仍由九号出行 App 的导航会话决定，见 issue #12）。本分支给的是
+> 「先等一会儿，仪表进了投屏就自动接上」的等待窗口。
+
+## 支持的链接
+
+| 链接 | 作用 |
+| --- | --- |
+| `carwithin://start?target=192.168.1.1&retry=180` | 切到九号 5 寸输出、填好仪表 IP、以「本机 CarPlay」启动；窗口内连不上会一直重连 |
+| `carwithin://start?target=192.168.1.1&retry=180&output=ninebot7` | 同上，换成九号 7 寸（`ninebot43` = 4.3 寸） |
+| `carwithin://stop` | 停止当前投屏 |
+
+参数：
+
+- `target`：仪表 IP，省略时用 App 里保存的地址（九号 5 寸默认 `192.168.1.1`，4.3 寸默认 `192.168.169.1`）。
+- `retry`：等待窗口秒数，0–900，默认 0（= 原来的行为：连不上就报错）。窗口内每秒发心跳，
+  每 5 秒重建一次 UDP socket；收到仪表回应后正常出画。
+- `output`：`ninebot`（默认）、`ninebot7`、`ninebot43`。
+
+## 在快捷指令里怎么用
+
+1. 打开「快捷指令」→ 自动化 → 新建个人自动化 → **NFC** → 贴上你的标签。
+2. 添加动作「打开 URL」，填 `carwithin://start?target=192.168.1.1&retry=180`。
+3. 再加一个「打开 URL」，填 `ninebot://`（九号出行 App 的 scheme），放在前面或后面都行——
+   它只是把官方 App 调到前台，投屏导航那一下仍需要你自己点。
+4. 关闭「运行前询问」，这样贴一下标签就直接执行。
+
+推荐顺序：先 `ninebot://` 打开九号出行 → 你点「仪表投屏导航」→ 再 `carwithin://start?...`
+（或者让 CarWithin 先跑起来，`retry` 窗口内仪表一进投屏就自动接上画面）。
+
+## 编译与安装
+
+源码不带 MFi 身份文件，云端编译时从官方未签名 IPA 里取：
+
+```sh
+# 1) 下载官方 IPA 并取出身份文件
+curl -L -o base.ipa https://github.com/xmz28/CarWithin/releases/download/v1.0.6/CarWithin-1.0.6-unsigned.ipa
+unzip -q base.ipa -d base
+mkdir -p App/BundledIdentity
+cp base/Payload/TDSCarKit.app/{certificate.p7b,leaf.cer,private.x963} App/BundledIdentity/
+
+# 2) 生成工程并编译（不签名）
+TDS_BUNDLE_IDENTIFIER=com.hanlinzhou.SameDeviceCarPlayPoC python3 Tools/generate_project.py
+xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit -configuration Release \
+  -sdk iphoneos CODE_SIGNING_ALLOWED=NO -derivedDataPath build/source
+
+# 3) 打包
+mkdir -p Payload && cp -R build/source/Build/Products/Release-iphoneos/TDSCarKit.app Payload/
+zip -qry CarWithin-deeplink.ipa Payload
+```
+
+没有 Mac 就用仓库里的 GitHub Actions（`.github/workflows/build-unsigned.yml`）：
+Actions → build-unsigned → Run workflow，跑完在 Artifacts 里下载 `CarWithin-deeplink-ipa`。
+
+产物用 Sideloadly 重签安装即可（和官方 unsigned IPA 一样，7 天有效期，到期重签）。
+
+## 已知限制
+
+- 仪表必须先进入「投屏接收态」（官方 App 点导航触发）才会开接收 socket；本分支只负责等待和重连，
+  不解决唤醒。Wi-Fi 侧抓包已确认没有唤醒报文，触发在手机 ↔ 车辆的蓝牙链路。
+- 深链只在本 App 内生效，不改变 CarPlay 会话本身；iOS 27 上第三方 App 调起 `ninebot://` 是否成功，
+  取决于九号出行 App 是否注册了公开 scheme（本分支按 `ninebot` / `ninebotv6china` / `ninebotsegway1832`
+  三个候选测试中）。
+- 编译产物没有代码签名，Sideloadly 重签后 App 的 entitlements 以 Sideloadly 为准；
+  如果发现读不到 Wi-Fi 名称，`target` 参数直接写死 IP 即可，不影响投屏。

@@ -1,0 +1,85 @@
+name: build-unsigned
+
+# 在 GitHub 云端编译带 carwithin:// 深链的未签名 IPA。
+# 身份文件（certificate.p7b / leaf.cer / private.x963）不在源码里，
+# 构建时从官方公开 IPA 里取出来放进 App/BundledIdentity/。
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "PRODUCT_BUNDLE_IDENTIFIER（默认与官方公开构建一致）"
+        required: false
+        default: "com.hanlinzhou.SameDeviceCarPlayPoC"
+      base_ipa_url:
+        description: "官方未签名 IPA 地址（用于提取 MFi 身份）"
+        required: false
+        default: "https://github.com/xmz28/CarWithin/releases/download/v1.0.6/CarWithin-1.0.6-unsigned.ipa"
+  push:
+    tags:
+      - "build-*"
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 检查环境
+        run: |
+          xcodebuild -version
+          python3 --version
+
+      - name: 提取 MFi 身份到 App/BundledIdentity
+        env:
+          BASE_IPA_URL: ${{ inputs.base_ipa_url || 'https://github.com/xmz28/CarWithin/releases/download/v1.0.6/CarWithin-1.0.6-unsigned.ipa' }}
+        run: |
+          set -euo pipefail
+          mkdir -p App/BundledIdentity
+          if [ -f App/BundledIdentity/private.x963 ]; then
+            echo "仓库里已有身份文件，跳过下载"
+            exit 0
+          fi
+          curl -L --fail --retry 3 -o base.ipa "$BASE_IPA_URL"
+          rm -rf /tmp/base && mkdir -p /tmp/base
+          unzip -q base.ipa -d /tmp/base
+          for f in certificate.p7b leaf.cer private.x963; do
+            cp "/tmp/base/Payload/TDSCarKit.app/$f" "App/BundledIdentity/$f"
+          done
+          ls -l App/BundledIdentity
+
+      - name: 生成 Xcode 工程
+        env:
+          TDS_BUNDLE_IDENTIFIER: ${{ inputs.bundle_id || 'com.hanlinzhou.SameDeviceCarPlayPoC' }}
+        run: python3 Tools/generate_project.py
+
+      - name: 编译 Release（不签名）
+        run: |
+          set -o pipefail
+          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit -configuration Release \
+            -sdk iphoneos -destination "generic/platform=iOS" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -derivedDataPath build/source 2>&1 | tee build.log | tail -n 120
+
+      - name: 打成未签名 IPA
+        run: |
+          set -euxo pipefail
+          APP="build/source/Build/Products/Release-iphoneos/TDSCarKit.app"
+          test -d "$APP"
+          rm -rf Payload CarWithin-deeplink.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" Payload/TDSCarKit.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" Payload/TDSCarKit.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" Payload/TDSCarKit.app/Info.plist
+          zip -qry CarWithin-deeplink.ipa Payload
+          shasum -a 256 CarWithin-deeplink.ipa | tee SHA256SUMS.txt
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-deeplink-ipa
+          path: |
+            CarWithin-deeplink.ipa
+            SHA256SUMS.txt
