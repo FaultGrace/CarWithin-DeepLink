@@ -413,6 +413,8 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
     private var deepLinkPendingStart: CarWithinDeepLink?
     private var deepLinkStartAttempts = 0
     private var ninebotRetryDeadline: Date?
+    /// 蓝牙唤醒仪表投屏（首次配对要按车上的 P 键）。
+    private lazy var ninebotWake = NinebotProjectionWake()
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
@@ -1860,6 +1862,7 @@ final class ReceiverViewController: UIViewController, CLLocationManagerDelegate 
         if !keepVehicleNavigation {
             antBMS.setReceiving(false)
         }
+        ninebotWake.stop()
         localStartupID = nil
         networkStartupTask?.cancel()
         networkStartupTask = nil
@@ -2541,6 +2544,33 @@ extension ReceiverViewController {
                 [headUnitOutput.selectedTitle, target, window]))
         toggleReceiver()
         scheduleOpenApp(for: link)
+        startNinebotWake()
+    }
+
+    /// 用蓝牙让仪表从巡航态切进投屏接收态（不需要打开九号出行）。
+    /// 首次需要配对：车机会要求按一下车上的 P 键。
+    private func startNinebotWake() {
+        guard outputMode == .ninebot else { return }
+        guard !ninebotWake.isRunning else { return }
+        log(CWL("蓝牙唤醒：开始"))
+        ninebotWake.start(
+            onStatus: { [weak self] text in
+                self?.updateNinebotStatus(text)
+            },
+            onLog: { [weak self] line in
+                self?.log(line)
+            },
+            completion: { [weak self] outcome in
+                guard let self else { return }
+                switch outcome {
+                case .active:
+                    self.log(CWL("蓝牙唤醒：仪表已进入投屏接收态"))
+                case .needsPairing:
+                    self.log(CWL("蓝牙唤醒：需要先在仪表上按 P 键完成配对"))
+                case .failed(let message):
+                    self.log(CWL("蓝牙唤醒失败：{1}", [message]))
+                }
+            })
     }
 
     /// 启动完成后按链接的 `open` 参数切到别的 App（典型是九号出行），
@@ -3252,7 +3282,10 @@ extension ReceiverViewController {
         if configuration.zeehoAddress != nil { updateZeehoStatus(CWL("正在连接极核仪表…")) }
         if configuration.motorcycleProfile != nil { updateMotorcycleStatus(CWL("正在连接摩托车仪表…")) }
         if configuration.cfmotoProfile != nil { updateCfmotoStatus("正在推流到春风仪表…") }
-        if configuration.ninebotAddress != nil { updateNinebotStatus(CWL("正在连接九号仪表…")) }
+        if configuration.ninebotAddress != nil {
+            updateNinebotStatus(CWL("正在连接九号仪表…"))
+            startNinebotWake()
+        }
         if configuration.tailingAddress != nil { updateTailingStatus(CWL("正在连接台铃仪表…")) }
         if configuration.carLifeEnabled {
             updateCarLifeStatus(CWL("正在等待车机连接…"))

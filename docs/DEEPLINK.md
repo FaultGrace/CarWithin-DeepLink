@@ -122,3 +122,29 @@ ninebot://ninebot.ninebot.cn/jumpToPage?source=native&destination=RN_PAGE&parame
 
 实测 destination=RN_PAGE 会落在九号出行的「車控 / 設備」页；
 ative 与 webview 没有反应。
+
+## 蓝牙唤醒（build 21+，推荐）
+
+从 build 21 起，九号 5 寸输出会**自己通过蓝牙把仪表唤醒到投屏接收态**，不再需要打开九号出行 App，
+也不再需要 `open=` 参数。推荐链接：
+
+```
+carwithin://start?target=192.168.1.1&retry=180
+```
+
+流程：
+
+1. 车辆通电、iPhone 蓝牙打开、手机连上仪表热点；
+2. 触发链接 → CarWithin 启动本机 CarPlay，同时通过 BLE 依次发 `0x5B` / `0x5C` / `0x5D` / `0x71`；
+3. **首次使用要配对**：App 会提示「车机已就绪！请现在短按一下车上的 P 键确认配对」，5 秒内按一下 P 键；
+4. 配对成功后仪表进入投屏，画面自动开始推流；以后每次触发都不用再按 P。
+
+日志里能看到的关键行：
+
+- `蓝牙唤醒：扫描附近车辆…` → `开始 0x5B PRE_COMM`
+- `车机已就绪！请现在短按一下车上的 P 键确认配对。`
+- `仪表已确认导航开启（0x71 ACK）`
+
+停止时 App 会发 `0x71` 停止指令让仪表退出投屏。
+
+> BLE 唤醒逻辑移植自 [NinebotDashX](https://github.com/midi89888i/NinebotDashX)（AGPL-3.0-only）。
