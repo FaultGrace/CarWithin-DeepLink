@@ -1,3 +1,14 @@
+<!-- deeplink-fork:start -->
+> **本仓库是 CarWithin 1.0.6 的改造版（深链 fork）**
+>
+> 新增 `carwithin://` URL Scheme，可以配合「快捷指令 + NFC 标签」在上车时自动切到九号 5 寸输出并启动投屏，不用再手点界面。
+>
+> - 改动清单、编译方式、快捷指令配置：[docs/DEEPLINK.md](docs/DEEPLINK.md)
+> - 现成的未签名 IPA：见本仓库 **Releases**
+> - iPhone 上仍需用 Sideloadly 自签安装（免费账号 7 天有效期）
+> - 原项目：[xmz28/CarWithin](https://github.com/xmz28/CarWithin)（GPL-3.0-or-later），本仓库只做最小改动
+<!-- deeplink-fork:end -->
+
 # CarWithin
 
 [English](README.en.md) · **简体中文**
