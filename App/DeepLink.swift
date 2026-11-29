@@ -15,8 +15,10 @@ extension Notification.Name {
 /// `retry` 是「等待仪表进入投屏」的秒数：窗口内连接失败或一直收不到仪表回应会
 /// 自动重连，超过窗口仍失败才报错关闭。`output` 可选 ninebot / ninebot7 /
 /// ninebot43，缺省为九号 5 寸。
-/// `open` 是启动 CarPlay 之后自动切过去的 App scheme（例如 `ninebot`），
-/// `wait` 是切过去之前等几秒（0–30，默认 5），留给 CarPlay 会话起来。
+/// `open` 是启动 CarPlay 之后自动切过去的 App：可以只写 scheme（例如 `ninebot`），
+/// 也可以写完整 URL（例如 `open=ninebot%3A%2F%2Fninebot.ninebot.cn%2FjumpToPage%3F...`），
+/// 后者能直接落到九号出行的车辆页。`wait` 是切过去之前等几秒（0–30，默认 5），
+/// 留给 CarPlay 会话起来。
 struct CarWithinDeepLink {
     enum Action {
         case start, stop
@@ -28,8 +30,9 @@ struct CarWithinDeepLink {
     var target: String?
     var retrySeconds: Int
     var output: String
-    /// 启动完成后要自动切过去的 App scheme，例如 ninebot。
-    var openScheme: String?
+    /// 启动完成后要自动切过去的 App。写 scheme（`ninebot`）会补成 `ninebot://`；
+    /// 写完整 URL 则原样打开，可以带上 jumpToPage 之类的路由。
+    var openURLString: String?
     /// 切过去之前等待的秒数。
     var openDelaySeconds: Int
 
@@ -69,12 +72,13 @@ struct CarWithinDeepLink {
         let retry = min(max(Int(value("retry") ?? "") ?? 0, 0), 900)
         let output = (value("output") ?? "ninebot").lowercased()
         let target = value("target").flatMap { $0.isEmpty ? nil : $0 }
-        let open = value("open")?
-            .lowercased()
-            .trimmingCharacters(in: CharacterSet(charactersIn: ":/"))
-        let openScheme = (open?.isEmpty ?? true) ? nil : open
+        let openRaw = value("open").flatMap { $0.isEmpty ? nil : $0 }
+        let openURLString: String? = openRaw.map { raw in
+            if raw.contains("://") { return raw }
+            return raw.trimmingCharacters(in: CharacterSet(charactersIn: ":/")) + "://"
+        }
         let wait = min(max(Int(value("wait") ?? "") ?? 5, 0), 30)
         return CarWithinDeepLink(action: action, target: target, retrySeconds: retry,
-                                 output: output, openScheme: openScheme, openDelaySeconds: wait)
+                                 output: output, openURLString: openURLString, openDelaySeconds: wait)
     }
 }

@@ -104,3 +104,21 @@ Actions → build-unsigned → Run workflow，跑完在 Artifacts 里下载 `Car
   三个候选测试中）。
 - 编译产物没有代码签名，Sideloadly 重签后 App 的 entitlements 以 Sideloadly 为准；
   如果发现读不到 Wi-Fi 名称，`target` 参数直接写死 IP 即可，不影响投屏。
+
+
+## 直接打开九号出行车辆页（build 20+）
+
+open 现在除了 scheme，也可以写**完整 URL**（要做 percent 编码），这样一步就能把九号出行拉到车辆页：
+
+`
+carwithin://start?target=192.168.1.1&retry=180&wait=6&open=ninebot%3A%2F%2Fninebot.ninebot.cn%2FjumpToPage%3Fsource%3Dnative%26destination%3DRN_PAGE%26parameters%3D%257B%257D
+`
+
+等价于先启动 CarPlay，6 秒后打开：
+
+`
+ninebot://ninebot.ninebot.cn/jumpToPage?source=native&destination=RN_PAGE&parameters={}
+`
+
+实测 destination=RN_PAGE 会落在九号出行的「車控 / 設備」页；
+ative 与 webview 没有反应。

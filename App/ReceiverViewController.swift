@@ -2546,9 +2546,8 @@ extension ReceiverViewController {
     /// 启动完成后按链接的 `open` 参数切到别的 App（典型是九号出行），
     /// 先给 CarPlay 会话留出起来的时间，再切前台。
     private func scheduleOpenApp(for link: CarWithinDeepLink) {
-        guard let scheme = link.openScheme, !scheme.isEmpty else { return }
+        guard let urlString = link.openURLString, !urlString.isEmpty else { return }
         let delay = TimeInterval(min(max(link.openDelaySeconds, 0), 30))
-        let urlString = "\(scheme)://"
         guard let url = URL(string: urlString) else { return }
         log(CWL("链接启动：{1} 秒后打开 {2}", [String(describing: Int(delay)), urlString]))
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
