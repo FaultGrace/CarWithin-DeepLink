@@ -532,7 +532,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
                     logBLE("0x5D 认证成功！purpose=\(purpose == .pairing ? "pairing" : "projection")")
                     if purpose == .pairing {
                         let alreadySelected = garage.selected?.id == selection.id
-                        updateGarage { $0.save(selection) }
+                        // 自动选中刚配对的车，供 CarWithin 的自动唤醒流程直接续上投屏。
+                        updateGarage { $0.save(selection); $0.select(selection.id) }
                         finishDisconnect(message: alreadySelected
                             ? CWL("配对完成。现在可以直接启动投屏。")
                             : CWL("配对完成。请在「已配对车辆」中选择这台车。"))
