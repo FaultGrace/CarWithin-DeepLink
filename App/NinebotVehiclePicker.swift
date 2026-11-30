@@ -8,13 +8,16 @@ final class NinebotVehiclePickerViewController: UITableViewController {
     private let devices: [NinebotVehicleConnection.Device]
     private let onSelect: (NinebotVehicleConnection.Device) -> Void
     private let onAutoPick: () -> Void
+    private let onRescan: () -> Void
 
     init(devices: [NinebotVehicleConnection.Device],
          onSelect: @escaping (NinebotVehicleConnection.Device) -> Void,
-         onAutoPick: @escaping () -> Void) {
+         onAutoPick: @escaping () -> Void,
+         onRescan: @escaping () -> Void) {
         self.devices = devices
         self.onSelect = onSelect
         self.onAutoPick = onAutoPick
+        self.onRescan = onRescan
         super.init(style: .insetGrouped)
     }
 
@@ -23,14 +26,21 @@ final class NinebotVehiclePickerViewController: UITableViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = CWL("选择你的九号")
-        navigationItem.prompt = CWL("点选你自己的车（车架号要和车上的一致）")
+        navigationItem.prompt = CWL("站在车旁边，第一行通常就是你的车")
         navigationItem.leftBarButtonItem = UIBarButtonItem(
             title: CWL("自动选择"), style: .plain, target: self, action: #selector(autoPick))
+        navigationItem.rightBarButtonItem = UIBarButtonItem(
+            title: CWL("重新扫描"), style: .plain, target: self, action: #selector(rescan))
         tableView.register(UITableViewCell.self, forCellReuseIdentifier: "vehicle")
     }
 
     @objc private func autoPick() {
         onAutoPick()
+        dismiss(animated: true)
+    }
+
+    @objc private func rescan() {
+        onRescan()
         dismiss(animated: true)
     }
 

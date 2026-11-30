@@ -2595,6 +2595,11 @@ extension ReceiverViewController {
                 guard let self else { return }
                 self.log(CWL("蓝牙唤醒：改为自动选择信号最强的车辆"))
                 self.ninebotWake.autoPickStrongest()
+            },
+            onRescan: { [weak self] in
+                guard let self else { return }
+                self.log(CWL("蓝牙唤醒：重新扫描"))
+                self.ninebotWake.rescan()
             })
         let nav = UINavigationController(rootViewController: picker)
         if let sheet = nav.sheetPresentationController {

@@ -192,6 +192,15 @@ final class NinebotProjectionWake {
 
     // MARK: - 状态推进
 
+    /// 用户点「重新扫描」：丢掉当前候选重新扫一轮。
+    func rescan() {
+        guard !finished, link.garage.selected == nil else { return }
+        scanWindowTask?.cancel(); scanWindowTask = nil
+        autoPickTask?.cancel(); autoPickTask = nil
+        rounds = 1
+        beginScanRound()
+    }
+
     private func evaluate() {
         guard !finished else { return }
         switch link.phase {
