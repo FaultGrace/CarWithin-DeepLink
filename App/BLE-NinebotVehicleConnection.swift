@@ -19,6 +19,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
         var name: String
         var isConnectable: Bool
         var detail: String
+        /// 广播信号强度，用来在停车场里挑最近的那台车。
+        var rssi: Int = 0
     }
 
     @Published private(set) var phase: Phase = .idle
@@ -904,7 +906,7 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover item: CBPeripheral,
-                        advertisementData: [String: Any], rssi _: NSNumber) {
+                        advertisementData: [String: Any], rssi: NSNumber) {
         guard isScanning else { return }
         if let targetID = rePairScanTargetID, item.identifier == targetID {
             rePairScanTargetID = nil
@@ -954,7 +956,8 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
             logBLE("发现车辆：\(displayName) · mfg=0x\(String(format: "%04X", Int(advertisement.manufacturerID))) · v\(advertisement.protocolVersion) · advSNLen=\(advertisement.serialNumberLength.map(String.init) ?? "nil") · tlvs=[\(tlvSummary)]")
         }
         upsert(Device(id: item.identifier, name: displayName,
-                      isConnectable: evidence.isEligible, detail: detail))
+                      isConnectable: evidence.isEligible, detail: detail,
+                      rssi: rssi.intValue))
     }
 
     func centralManager(_ central: CBCentralManager, didConnect item: CBPeripheral) {

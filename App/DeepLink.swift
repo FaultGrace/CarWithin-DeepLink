@@ -35,6 +35,8 @@ struct CarWithinDeepLink {
     var openURLString: String?
     /// 切过去之前等待的秒数。
     var openDelaySeconds: Int
+    /// 目标车辆车架号（可选）。填了蓝牙唤醒就只连这台，停车场里不会认错车。
+    var vehicleSerial: String?
 
     // 冷启动时系统会在界面创建前投递 URL，先暂存最近一条，界面就绪后再取。
     private static let pendingLock = NSLock()
@@ -78,7 +80,9 @@ struct CarWithinDeepLink {
             return raw.trimmingCharacters(in: CharacterSet(charactersIn: ":/")) + "://"
         }
         let wait = min(max(Int(value("wait") ?? "") ?? 5, 0), 30)
+        let serial = value("sn").flatMap { $0.isEmpty ? nil : $0.uppercased() }
         return CarWithinDeepLink(action: action, target: target, retrySeconds: retry,
-                                 output: output, openURLString: openURLString, openDelaySeconds: wait)
+                                 output: output, openURLString: openURLString,
+                                 openDelaySeconds: wait, vehicleSerial: serial)
     }
 }

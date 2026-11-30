@@ -8,6 +8,9 @@ import Combine
 /// → `0x71`（开启导航投屏）这一串握手，才会打开视频接收端口。
 ///
 /// 这个类只做编排：真正干活的是 `NinebotVehicleConnection`。
+///
+/// 停车场里通常同时有十几台九号在广播，所以扫描要开一个窗口收集候选，
+/// 再按「已保存的车架号 → 信号最强」的顺序挑目标，避免连到别人的车。
 @MainActor
 final class NinebotProjectionWake {
     enum Outcome {
@@ -19,47 +22,57 @@ final class NinebotProjectionWake {
         case failed(String)
     }
 
+    /// 扫描窗口：先收 8 秒再挑车，避免第一个广播过来的邻居车被选中。
+    private static let scanWindow: TimeInterval = 8
+    private static let maximumRounds = 3
+
     private let link = NinebotVehicleConnection()
     private var statusSink: AnyCancellable?
     private var devicesSink: AnyCancellable?
     private var phaseSink: AnyCancellable?
     private var timeoutTask: DispatchWorkItem?
+    private var scanWindowTask: DispatchWorkItem?
     private var completion: ((Outcome) -> Void)?
 
+    private var onStatus: ((String) -> Void)?
+    private var onLog: ((String) -> Void)?
+
     private var finished = false
-    private var pickedDevice = false
     private var pairingRequested = false
     private var projectionRequested = false
+    private var rounds = 0
+
+    /// 用户在设置里填过的车架号（可选）。填了就会优先连这台。
+    private var preferredSerial: String {
+        (UserDefaults.standard.string(forKey: "ninebotVehicleSerial") ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .uppercased()
+    }
 
     var isRunning: Bool { completion != nil }
-
-    /// 已经配对过的车辆，可以由调用方在启动投屏时传进来做「快速连接」。
-    var hasPairedVehicle: Bool { link.garage.selected != nil }
 
     func start(onStatus: @escaping (String) -> Void,
                onLog: @escaping (String) -> Void,
                completion: @escaping (Outcome) -> Void) {
         guard !isRunning else { return }
         self.completion = completion
+        self.onStatus = onStatus
+        self.onLog = onLog
         finished = false
-        pickedDevice = false
         pairingRequested = false
         projectionRequested = false
+        rounds = 0
 
         link.onLog = { message in onLog(message) }
         onStatus(link.status)
 
         statusSink = link.$status.sink { [weak self] text in
             guard let self else { return }
-            onStatus(text)
+            self.onStatus?(text)
             self.evaluate()
         }
-        devicesSink = link.$devices.sink { [weak self] devices in
-            guard let self, !self.finished, !self.pickedDevice,
-                  self.link.garage.selected == nil, let first = devices.first else { return }
-            self.pickedDevice = true
-            onLog(CWL("蓝牙唤醒：选中车辆 {1}", [first.name]))
-            self.link.connectForPairing(first)
+        devicesSink = link.$devices.sink { _ in
+            // 收集由扫描窗口结束时统一挑选，这里不做动作。
         }
         phaseSink = link.$phase.sink { [weak self] _ in
             self?.evaluate()
@@ -69,33 +82,83 @@ final class NinebotProjectionWake {
             onLog(CWL("蓝牙唤醒：连接已配对车辆…"))
             link.startProjection()
         } else {
-            onLog(CWL("蓝牙唤醒：扫描附近车辆…"))
-            link.startScan()
+            beginScanRound()
         }
 
         let task = DispatchWorkItem { [weak self] in
             guard let self, !self.finished else { return }
-            let message = self.link.status
             self.finish(.needsPairing)
-            DispatchQueue.main.async {
-                if !message.isEmpty { onStatus(message) }
-            }
         }
         timeoutTask = task
-        DispatchQueue.main.asyncAfter(deadline: .now() + 75, execute: task)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 150, execute: task)
     }
 
     /// 会话结束（停止投屏）时调用，让车机与会话对象回到干净状态。
     func stop() {
-        timeoutTask?.cancel()
-        timeoutTask = nil
-        statusSink = nil
-        devicesSink = nil
-        phaseSink = nil
+        timeoutTask?.cancel(); timeoutTask = nil
+        scanWindowTask?.cancel(); scanWindowTask = nil
+        statusSink = nil; devicesSink = nil; phaseSink = nil
         completion = nil
+        onStatus = nil
+        onLog = nil
         finished = true
         if link.phase == .active || link.phase == .starting { link.stopProjection() }
     }
+
+    // MARK: - 扫描与选车
+
+    private func beginScanRound() {
+        guard !finished else { return }
+        rounds += 1
+        onLog?(CWL("蓝牙唤醒：扫描附近车辆…（第 {1} 轮）", [String(rounds)]))
+        link.startScan()
+
+        let task = DispatchWorkItem { [weak self] in self?.pickVehicle() }
+        scanWindowTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.scanWindow, execute: task)
+    }
+
+    private func pickVehicle() {
+        guard !finished, link.garage.selected == nil else { return }
+        let candidates = link.devices.filter { $0.isConnectable && !$0.name.isEmpty }
+        guard !candidates.isEmpty else {
+            retryScanOrGiveUp(reason: CWL("附近没有可连接的九号车辆"))
+            return
+        }
+
+        let wanted = preferredSerial
+        let strongest = candidates.sorted { $0.rssi > $1.rssi }.prefix(3)
+        onLog?(CWL("蓝牙唤醒：候选 {1} 台，信号前三 {2}",
+                   [String(candidates.count),
+                    strongest.map { "\($0.name)(\($0.rssi))" }.joined(separator: ", ")]))
+        let chosen: NinebotVehicleConnection.Device?
+        if !wanted.isEmpty,
+           let exact = candidates.first(where: { $0.name.uppercased().contains(wanted) }) {
+            chosen = exact
+        } else {
+            chosen = candidates.max { $0.rssi < $1.rssi }
+        }
+        guard let target = chosen else {
+            retryScanOrGiveUp(reason: CWL("没有选出可连接的车辆"))
+            return
+        }
+        onLog?(CWL("蓝牙唤醒：选中车辆 {1}（信号 {2} dBm）", [target.name, String(target.rssi)]))
+        link.connectForPairing(target)
+    }
+
+    private func retryScanOrGiveUp(reason: String) {
+        onLog?(CWL("蓝牙唤醒：{1}", [reason]))
+        if rounds < Self.maximumRounds {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                guard let self, !self.finished, self.link.garage.selected == nil else { return }
+                self.beginScanRound()
+            }
+        } else {
+            finish(.needsPairing)
+        }
+    }
+
+    // MARK: - 状态推进
 
     private func evaluate() {
         guard !finished else { return }
@@ -103,7 +166,17 @@ final class NinebotProjectionWake {
         case .active:
             finish(.active)
         case .failed:
-            finish(.failed(link.status))
+            // 连错了车或信号差：还有轮次就重新扫一轮，而不是立刻放弃。
+            if link.garage.selected == nil, rounds < Self.maximumRounds {
+                onLog?(CWL("蓝牙唤醒：连接失败，重新扫描（{1}/{2}）",
+                           [String(rounds + 1), String(Self.maximumRounds)]))
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                    guard let self, !self.finished, self.link.garage.selected == nil else { return }
+                    self.beginScanRound()
+                }
+            } else {
+                finish(.failed(link.status))
+            }
         case .needsPairing:
             // 0x5B 回包后进入这个状态：立刻下发 0x5C，让用户按一下 P 键。
             if !pairingRequested, link.canBeginPairing {
@@ -125,11 +198,9 @@ final class NinebotProjectionWake {
     private func finish(_ outcome: Outcome) {
         guard !finished else { return }
         finished = true
-        timeoutTask?.cancel()
-        timeoutTask = nil
-        statusSink = nil
-        devicesSink = nil
-        phaseSink = nil
+        timeoutTask?.cancel(); timeoutTask = nil
+        scanWindowTask?.cancel(); scanWindowTask = nil
+        statusSink = nil; devicesSink = nil; phaseSink = nil
         let callback = completion
         completion = nil
         callback?(outcome)

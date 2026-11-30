@@ -2542,6 +2542,10 @@ extension ReceiverViewController {
         let window = ninebotRetryDeadline.map { String(describing: max(0, Int($0.timeIntervalSinceNow.rounded()))) } ?? "0"
         log(CWL("链接启动：{1}，仪表 {2}，等待窗口 {3} 秒",
                 [headUnitOutput.selectedTitle, target, window]))
+        if let serial = link.vehicleSerial, !serial.isEmpty {
+            UserDefaults.standard.set(serial, forKey: "ninebotVehicleSerial")
+            log(CWL("链接启动：目标车架号 {1}", [serial]))
+        }
         toggleReceiver()
         scheduleOpenApp(for: link)
         startNinebotWake()
