@@ -97,6 +97,8 @@ final class NinebotVehicleConnection: NSObject, ObservableObject {
     private var writeWatchdog: DispatchWorkItem?
     private var disconnectFallbackTask: DispatchWorkItem?
     private var loggedDiscovered: Set<UUID> = []
+    /// 诊断用：已经打印过的原始广播（名称+信号），限 200 条，避免刷屏。
+    private var loggedRawAdvertisements: Set<String> = []
     private var retries = 0
     private var pairingAckWaitRetries = 0
     private var reconnectCount = 0
@@ -908,6 +910,16 @@ extension NinebotVehicleConnection: @preconcurrency CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didDiscover item: CBPeripheral,
                         advertisementData: [String: Any], rssi: NSNumber) {
         guard isScanning else { return }
+        // 诊断用：记录原始广播，方便判断「我的车到底有没有在广播」。
+        if loggedRawAdvertisements.count < 200 {
+            let rawName = item.name ?? (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? "-"
+            let rawKey = "\(rawName)|\(rssi.intValue)"
+            if loggedRawAdvertisements.insert(rawKey).inserted {
+                let mfg = (advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data)
+                    .map { String(format: "%04X", Int(($0[0]) | (($0.count > 1 ? $0[1] : 0) << 8))) } ?? "-"
+                logBLE("扫描到：\(rawName) rssi=\(rssi.intValue) mfg=\(mfg)")
+            }
+        }
         if let targetID = rePairScanTargetID, item.identifier == targetID {
             rePairScanTargetID = nil
             deadlineTask?.cancel()
