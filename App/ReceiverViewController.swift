@@ -2557,6 +2557,9 @@ extension ReceiverViewController {
         guard outputMode == .ninebot else { return }
         guard !ninebotWake.isRunning else { return }
         log(CWL("蓝牙唤醒：开始"))
+        ninebotWake.onPickCandidates = { [weak self] devices in
+            self?.presentVehiclePicker(devices)
+        }
         ninebotWake.start(
             onStatus: { [weak self] text in
                 self?.updateNinebotStatus(text)
@@ -2575,6 +2578,30 @@ extension ReceiverViewController {
                     self.log(CWL("蓝牙唤醒失败：{1}", [message]))
                 }
             })
+    }
+
+    /// 把扫描到的车辆列表弹出来让用户挑，避免在停车场里自动认错车。
+    private func presentVehiclePicker(_ devices: [NinebotVehicleConnection.Device]) {
+        guard presentedViewController == nil else { return }
+        log(CWL("蓝牙唤醒：发现 {1} 台车，等待选择", [String(devices.count)]))
+        let picker = NinebotVehiclePickerViewController(
+            devices: devices,
+            onSelect: { [weak self] device in
+                guard let self else { return }
+                self.log(CWL("蓝牙唤醒：已选择 {1}", [device.name]))
+                self.ninebotWake.select(device)
+            },
+            onAutoPick: { [weak self] in
+                guard let self else { return }
+                self.log(CWL("蓝牙唤醒：改为自动选择信号最强的车辆"))
+                self.ninebotWake.autoPickStrongest()
+            })
+        let nav = UINavigationController(rootViewController: picker)
+        if let sheet = nav.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
+        }
+        present(nav, animated: true)
     }
 
     /// 启动完成后按链接的 `open` 参数切到别的 App（典型是九号出行），

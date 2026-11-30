@@ -36,6 +36,9 @@ final class NinebotProjectionWake {
 
     private var onStatus: ((String) -> Void)?
     private var onLog: ((String) -> Void)?
+    /// 扫描结束后把候选交给界面，让用户自己挑车；为空则自动挑信号最强的。
+    var onPickCandidates: (([NinebotVehicleConnection.Device]) -> Void)?
+    private var autoPickTask: DispatchWorkItem?
 
     private var finished = false
     private var pairingRequested = false
@@ -97,10 +100,12 @@ final class NinebotProjectionWake {
     func stop() {
         timeoutTask?.cancel(); timeoutTask = nil
         scanWindowTask?.cancel(); scanWindowTask = nil
+        autoPickTask?.cancel(); autoPickTask = nil
         statusSink = nil; devicesSink = nil; phaseSink = nil
         completion = nil
         onStatus = nil
         onLog = nil
+        onPickCandidates = nil
         finished = true
         if link.phase == .active || link.phase == .starting { link.stopProjection() }
     }
@@ -126,22 +131,49 @@ final class NinebotProjectionWake {
             return
         }
 
+        let sorted = candidates.sorted { $0.rssi > $1.rssi }
         let wanted = preferredSerial
-        let strongest = candidates.sorted { $0.rssi > $1.rssi }.prefix(3)
+        let strongest = sorted.prefix(3)
         onLog?(CWL("蓝牙唤醒：候选 {1} 台，信号前三 {2}",
                    [String(candidates.count),
                     strongest.map { "\($0.name)(\($0.rssi))" }.joined(separator: ", ")]))
-        let chosen: NinebotVehicleConnection.Device?
         if !wanted.isEmpty,
-           let exact = candidates.first(where: { $0.name.uppercased().contains(wanted) }) {
-            chosen = exact
-        } else {
-            chosen = candidates.max { $0.rssi < $1.rssi }
-        }
-        guard let target = chosen else {
-            retryScanOrGiveUp(reason: CWL("没有选出可连接的车辆"))
+           let exact = sorted.first(where: { $0.name.uppercased().contains(wanted) }) {
+            connect(exact)
             return
         }
+        // 没指定车架号：把候选丢给界面让用户点，同时准备 20 秒后自动选信号最强的。
+        if let onPickCandidates {
+            onStatus?(CWL("请在 CarWithin 里选择你的车辆"))
+            onPickCandidates(sorted)
+            let task = DispatchWorkItem { [weak self] in
+                guard let self, !self.finished, self.link.garage.selected == nil else { return }
+                if let best = sorted.first { self.connect(best) }
+            }
+            autoPickTask = task
+            DispatchQueue.main.asyncAfter(deadline: .now() + 20, execute: task)
+            return
+        }
+        if let best = sorted.first { connect(best) }
+    }
+
+    /// 用户在选车界面点了某台车。
+    func select(_ device: NinebotVehicleConnection.Device) {
+        guard !finished, link.garage.selected == nil else { return }
+        autoPickTask?.cancel(); autoPickTask = nil
+        connect(device)
+    }
+
+    /// 用户在选车界面按了取消：退回自动选信号最强的。
+    func autoPickStrongest() {
+        guard !finished, link.garage.selected == nil else { return }
+        autoPickTask?.cancel(); autoPickTask = nil
+        let candidates = link.devices.filter { $0.isConnectable && !$0.name.isEmpty }
+        if let best = candidates.max(by: { $0.rssi < $1.rssi }) { connect(best) }
+    }
+
+    private func connect(_ target: NinebotVehicleConnection.Device) {
+        autoPickTask?.cancel(); autoPickTask = nil
         onLog?(CWL("蓝牙唤醒：选中车辆 {1}（信号 {2} dBm）", [target.name, String(target.rssi)]))
         link.connectForPairing(target)
     }
